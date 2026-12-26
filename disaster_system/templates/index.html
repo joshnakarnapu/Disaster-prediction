@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Disaster Watch</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="{{ page }}" data-role="{{ role or '' }}" data-user="{{ user or '' }}">
+<header class="site-header">
+  <div class="nav-inner">
+    <a class="brand" href="{{ '/dashboard' if role == 'admin' else '/home' if role == 'citizen' else '/signin' }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M16 3 27 7v8c0 7.5-4.5 12.2-11 15-6.5-2.8-11-7.5-11-15V7l11-4Z"/><path d="M16 9v14m-7-7h14"/></svg>
+      </span>
+      <span class="brand-copy"><strong>Disaster Watch</strong><small>Community resilience platform</small></span>
+    </a>
+    <nav aria-label="Primary navigation">
+    {% if role == 'admin' %}
+      <a href="/dashboard" class="nav-link {{ 'on' if page == 'dashboard' }}"><span>Dashboard</span></a>
+      <a href="/reports" class="nav-link {{ 'on' if page == 'reports' }}"><span>Reports</span></a>
+      <a href="/admin" class="nav-link {{ 'on' if page == 'admin' }}"><span>Operations</span></a>
+      <a href="/alerts" class="nav-link {{ 'on' if page == 'alerts' }}"><span>Alerts</span></a>
+      <a href="/history" class="nav-link {{ 'on' if page == 'history' }}"><span>Risk history</span></a>
+      <a href="/logout" class="nav-link nav-logout"><span>Sign out</span></a>
+    {% elif role == 'citizen' %}
+      <a href="/home" class="nav-link {{ 'on' if page == 'home' }}"><span>My dashboard</span></a>
+      <a href="/check" class="nav-link {{ 'on' if page == 'check' }}"><span>Check area</span></a>
+      <a href="/alerts" class="nav-link {{ 'on' if page == 'alerts' }}"><span>Alerts</span></a>
+      <a href="/safety" class="nav-link {{ 'on' if page == 'safety' }}"><span>Precautions</span></a>
+      <a href="/logout" class="nav-link nav-logout"><span>Sign out</span></a>
+    {% else %}
+      <a href="/signin" class="nav-link on"><span>Register / Sign in</span></a>
+    {% endif %}
+    </nav>
+  </div>
+</header>
+<main class="page-shell">
+  {% if role %}
+    <div class="page-tools">
+      <span class="session-label">{{ 'Administrator workspace' if role == 'admin' else 'Citizen workspace' }}</span>
+      <button id="arm" class="alert-toggle">Turn on voice and vibration alerts</button>
+    </div>
+  {% endif %}
+  {% if role and page != 'signin' %}
+    <div id="banner" role="status" aria-live="polite"></div>
+  {% endif %}
+
+  {% if page == 'signin' %}
+    <div class="auth-layout">
+      <section class="auth-card">
+        <p class="eyebrow">WELCOME TO DISASTER WATCH</p>
+        <h1 id="auth-title">Register as a citizen</h1>
+        <p class="section-lead">Create a citizen account, or sign in with your existing account. Admins use the same sign-in form.</p>
+        <label>Name <input id="name" autocomplete="username"></label>
+        <label>Password <input id="pw" type="password" autocomplete="new-password"></label>
+        <div id="register-fields">
+          <label>Phone (optional, include country code)
+            <input id="phone" type="tel" placeholder="+12345678900" autocomplete="tel">
+          </label>
+          <label class="checkbox"><input id="sms-consent" type="checkbox"> I agree to receive disaster alert SMS messages.</label>
+        </div>
+        <div class="auth-actions">
+          <button data-auth="register">Register as citizen</button>
+          <button data-auth="login" class="secondary">Sign in</button>
+        </div>
+        <p id="auth-error" role="alert"></p>
+      </section>
+      <div class="auth-art">
+        <img src="/static/disaster-hero.svg" alt="Illustration of community shelter and emergency response">
+        <div class="art-caption"><strong>Prepared communities are safer communities.</strong><span>Stay informed. Find support. Act early.</span></div>
+      </div>
+    </div>
+
+  {% elif page in ('home', 'check') and role == 'citizen' %}
+    <a class="emergency-helpline" href="tel:112" aria-label="Call emergency helpline 112 in India">
+      <span class="helpline-icon" aria-hidden="true">!</span>
+      <span class="helpline-copy"><strong>Emergency helpline</strong><small>For immediate emergencies in India</small></span>
+      <span class="helpline-number">112</span>
+      <span class="helpline-call">Call now <span aria-hidden="true">→</span></span>
+    </a>
+    <section class="hero hero-citizen">
+      <div class="hero-copy">
+        <p class="eyebrow">CITIZEN DASHBOARD</p>
+        <h1>Welcome back, {{ user }}</h1>
+        <p>Check local conditions, find response support, and share what is happening in your area.</p>
+        <div class="hero-pills"><span>Area risk</span><span>Rescue support</span><span>Emergency reports</span></div>
+      </div>
+      <img class="hero-image" src="/static/disaster-hero.svg" alt="Community shelter and emergency response illustration">
+    </section>
+    <div class="citizen-grid">
+      <section class="panel citizen-check">
+        <p class="eyebrow">LOCAL CONDITIONS</p>
+        <h2>Check your area</h2>
+        <label>Town or district <input id="area" placeholder="Town or district"></label>
+        <div class="button-row"><button id="go">Check risk</button><button id="gps" class="secondary">Use my location</button></div>
+        <div id="out"></div>
+        <div id="safe-areas"></div>
+      </section>
+      <section class="panel animation-panel">
+        <p class="eyebrow">WEATHER WATCH</p>
+        <h2>Changing conditions need attention</h2>
+        <p class="section-lead">A visual reminder to stay aware. This animation is illustrative, not a live forecast.</p>
+        <div class="weather-scene" role="img" aria-label="Animated storm clouds, falling rain, rising floodwater, and a rescue boat">
+          <canvas id="flood-animation" class="weather-canvas" aria-hidden="true">Animated flood scene.</canvas>
+          <span class="scene-tag" aria-hidden="true">RAIN · RISING WATER</span>
+        </div>
+        <p class="animation-caption"><span></span> Illustrative rain and flood preparedness scene</p>
+      </section>
+      <section class="panel panel-wide">
+        <div class="panel-heading">
+          <div><p class="eyebrow">RESPONSE NETWORK</p><h2>Rescue team tracking</h2></div>
+          <span class="live-badge"><i></i> Live updates</span>
+        </div>
+        <p class="section-lead">Only teams assigned to one of your reports are shown here.</p>
+        <div id="assigned-teams"></div>
+        <div id="map"></div>
+      </section>
+      <section class="panel panel-wide report-panel">
+        <div><p class="eyebrow">COMMUNITY REPORT</p><h2>Report a problem</h2></div>
+        <p class="section-lead">Share details and optional photos or videos with the response team.</p>
+        <textarea id="text" placeholder="What is happening?"></textarea>
+        <label>Attach up to 3 images or videos (25 MB total maximum)
+          <input id="media" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.m4v,.mov,.webm" multiple>
+        </label>
+        <div class="button-row"><button id="send">Send report with my location</button><p id="report-status" role="status"></p></div>
+      </section>
+    </div>
+
+  {% elif page == 'dashboard' and role == 'admin' %}
+    <section class="hero hero-admin">
+      <div class="hero-copy">
+        <p class="eyebrow">RESPONSE CONTROL CENTRE</p>
+        <h1>Admin dashboard</h1>
+        <p>Monitor area risk, coordinate field teams, and keep community response moving.</p>
+        <div class="hero-pills"><span>Risk monitoring</span><span>Resource planning</span><span>Team coordination</span></div>
+      </div>
+      <img class="hero-image" src="/static/disaster-hero.svg" alt="Community shelter and emergency response illustration">
+    </section>
+    <div id="stats" class="stats-grid"></div>
+    <div class="dashboard-grid">
+      <section class="panel panel-wide">
+        <div class="panel-heading"><div><p class="eyebrow">SITUATIONAL AWARENESS</p><h2>Area risk &amp; rescue teams</h2></div><span class="live-badge"><i></i> Live updates</span></div>
+        <div id="map"></div>
+      </section>
+      <section class="panel">
+        <p class="eyebrow">RESOURCE PLANNING</p>
+        <h2>Priority allocation</h2>
+        <div id="allocation"></div>
+      </section>
+      <section class="panel">
+        <p class="eyebrow">COMMUNITY SAFETY</p>
+        <h2>Send an alert</h2>
+        <label>Area (leave blank for all areas) <input id="alert-area" placeholder="All areas"></label>
+        <label>Severity
+          <select id="alert-level">
+            <option>Information</option><option>Moderate</option><option>High</option><option>Severe</option>
+          </select>
+        </label>
+        <label>Message <textarea id="alert-message" maxlength="500" placeholder="Write clear instructions for residents"></textarea></label>
+        <label>Delivery
+          <select id="alert-channel">
+            <option value="voice">Voice and vibration in opted-in open browsers</option>
+            <option value="sms">SMS to citizens who opted in</option>
+            <option value="both">Voice/vibration and opted-in SMS</option>
+          </select>
+        </label>
+        <button id="send-alert">Send alert</button>
+        <p id="notify-status" role="status"></p>
+      </section>
+      <section class="panel panel-wide shortcut-panel">
+        <div><p class="eyebrow">FIELD OPERATIONS</p><h2>Need to follow up on a citizen report?</h2></div>
+        <a class="btn" href="/reports">Open citizen reports <span aria-hidden="true">→</span></a>
+      </section>
+    </div>
+
+  {% elif page == 'admin' and role == 'admin' %}
+    <h1>Operations</h1>
+    <section>
+      <h2>Update resource stock</h2>
+      <input id="item" placeholder="Item">
+      <input id="qty" type="number" min="0" placeholder="Quantity">
+      <button id="stock">Save stock</button>
+    </section>
+    <section>
+      <h2>Rescue team roster</h2>
+      <label>New team name <input id="new-team" maxlength="80" placeholder="e.g. North Response Team"></label>
+      <button id="register-team">Register team</button>
+      <p id="team-register-status" role="status"></p>
+    </section>
+    <section>
+      <h2>Share a rescue team's live location</h2>
+      <p>Open this page on the team's device and allow location access. Sharing continues while this page is open.</p>
+      <label>Team
+        <select id="team"><option value="">Select a registered team</option></select>
+      </label>
+      <button id="track">Start sharing location</button>
+      <p id="tracking-status" role="status"></p>
+    </section>
+  {% elif page == 'reports' and role == 'admin' %}
+    <h1>Citizen reports</h1>
+    <p>Send a private voice reply to the citizen who submitted each report. Replies stay pending until that citizen signs in and enables voice alerts; if they are online, the message plays shortly after sending.</p>
+    <div id="list"></div>
+
+  {% elif page == 'home' %}
+    <a class="emergency-helpline" href="tel:112" aria-label="Call emergency helpline 112 in India">
+      <span class="helpline-icon" aria-hidden="true">!</span>
+      <span class="helpline-copy"><strong>Emergency helpline</strong><small>For immediate emergencies in India</small></span>
+      <span class="helpline-number">112</span>
+      <span class="helpline-call">Call now <span aria-hidden="true">→</span></span>
+    </a>
+    <section class="hero hero-citizen">
+      <div class="hero-copy">
+        <p class="eyebrow">COMMUNITY RESILIENCE</p>
+        <h1>Stay informed. Stay prepared.</h1>
+        <p>Check local disaster risk, find response support, and share important information with your community.</p>
+        <div class="hero-pills"><span>Area risk</span><span>Rescue support</span><span>Emergency reports</span></div>
+        <p><a class="btn" href="/signin">Register or sign in <span aria-hidden="true">→</span></a></p>
+      </div>
+      <img class="hero-image" src="/static/disaster-hero.svg" alt="Community shelter and emergency response illustration">
+    </section>
+    <section class="panel animation-panel">
+      <p class="eyebrow">WEATHER WATCH</p>
+      <h2>Changing conditions need attention</h2>
+      <p class="section-lead">A visual reminder to stay aware. This animation is illustrative, not a live forecast.</p>
+      <div class="weather-scene" role="img" aria-label="Animated storm clouds, falling rain, rising floodwater, and a rescue boat">
+        <canvas id="flood-animation" class="weather-canvas" aria-hidden="true">Animated flood scene.</canvas>
+        <span class="scene-tag" aria-hidden="true">RAIN · RISING WATER</span>
+      </div>
+      <p class="animation-caption"><span></span> Illustrative rain and flood preparedness scene</p>
+    </section>
+
+  {% elif page == 'check' %}
+    <h1>Sign in to check your area</h1>
+    <a class="btn" href="/signin">Register / Sign in</a>
+
+  {% elif page in ('alerts', 'history') %}
+    <h1>{{ 'Alerts' if page == 'alerts' else 'Risk history' }}</h1>
+    <div id="list"></div>
+
+  {% elif page == 'resources' %}
+    <h1>Resource allocation</h1><div id="list"></div>
+
+  {% elif page == 'prediction' %}
+    <h1>Prediction test</h1>
+    {% if role == 'admin' %}
+      <p>Manual test values are for demonstration only.</p>
+      {% for f,v in [('area','Vizianagaram'),('lat','18.11'),('lon','83.40'),('rain_mm','220'),('wind_kmh','90'),('pressure_hpa','990'),('humidity','92'),('elevation_m','20')] %}
+        <label>{{ f }} <input id="{{ f }}" value="{{ v }}"></label>
+      {% endfor %}
+      <button id="sim">Predict</button><div id="out"></div>
+    {% else %}<p>Admin access required.</p>{% endif %}
+
+  {% elif page == 'map' %}
+    <h1>Risk and rescue-team map</h1><div id="map"></div>
+
+  {% else %}
+    <h1>Safety precautions</h1>
+    <ul>
+      <li>Follow instructions from local authorities and emergency services.</li>
+      <li>Move to higher ground during floods. Do not walk or drive through floodwater.</li>
+      <li>During a cyclone, shelter indoors away from windows.</li>
+      <li>Keep water, food, a torch, medicines, and documents ready.</li>
+      <li>Emergency number in India: 112.</li>
+    </ul>
+  {% endif %}
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
